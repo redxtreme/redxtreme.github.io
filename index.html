@@ -51,9 +51,9 @@ canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-acti
 #sendBtns .btn{border:0;clip-path:none;min-width:44px;padding:9px 8px}
 .surge:not(:disabled){border-color:var(--am);color:var(--am)}
 .surge:not(:disabled):hover{background:rgba(255,176,32,.22);box-shadow:0 0 16px rgba(255,176,32,.55)}
-#zoomBar{position:absolute;right:10px;top:50%;transform:translateY(-50%);z-index:35;display:flex;flex-direction:column;gap:8px}
+#zoomBar{position:absolute;right:10px;bottom:calc(var(--bb-h,56px) + 8px + env(safe-area-inset-bottom));z-index:35;display:flex;flex-direction:column;gap:8px}
 #zoomBar .btn{min-width:46px;min-height:46px;padding:0;font-size:20px;line-height:1}
-#selInfo{position:absolute;left:10px;bottom:calc(56px + env(safe-area-inset-bottom));z-index:30;font-size:10px;
+#selInfo{position:absolute;left:10px;bottom:calc(var(--bb-h,56px) + 8px + env(safe-area-inset-bottom));z-index:30;font-size:10px;
   color:var(--cy);letter-spacing:.07em;text-shadow:0 0 8px rgba(0,240,255,.5);pointer-events:none}
 #toasts{position:absolute;right:10px;top:calc(46px + env(safe-area-inset-top));z-index:35;
   display:flex;flex-direction:column;gap:6px;align-items:flex-end;pointer-events:none}
@@ -909,6 +909,10 @@ function resize(){
   canvas.width=Math.max(1,Math.floor(cssW*dpr));
   canvas.height=Math.max(1,Math.floor(cssH*dpr));
   baseScale=Math.max(cssW/WORLD.w,cssH/WORLD.h);
+  // Publish the bottom bar's real height so overlays anchor above it even
+  // when the bar wraps to multiple rows (portrait orientation).
+  const bb=document.getElementById('bottombar');
+  if(bb) document.documentElement.style.setProperty('--bb-h',(bb.offsetHeight||56)+'px');
   clampCamera();
 }
 function currentScale(){ return baseScale*camera.zoom; }
@@ -925,8 +929,11 @@ function screenToWorld(clientX,clientY){
 function clampCamera(){
   const s=currentScale();
   const viewW=cssW/s,viewH=cssH/s;
-  // Allow overscroll so panning always works, even when view >= world
-  const margin=300;
+  // Allow overscroll so panning always works, even when view >= world.
+  // Scale the margin with the view so portrait (where the whole world
+  // height fits on screen) still gets generous vertical pan room instead
+  // of locking to a confined band.
+  const margin=Math.max(300,viewH*0.75);
   const minX=Math.min(WORLD.w/2, viewW/2-margin);
   const maxX=Math.max(WORLD.w/2, WORLD.w-viewW/2+margin);
   const minY=Math.min(WORLD.h/2, viewH/2-margin);
