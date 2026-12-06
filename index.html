@@ -1493,7 +1493,11 @@ function scheduleMusicStep(s,time){
   if(beat%2===1) noise(time,0.05,0.07,6000);
   tone(semi(ARP[beat]+12),time,0.18,'square',0.09,musicGain,2600);
   if(surgeActive){
-    // Extra layer during surge: off-beat hats + high arpeggio sparkle
+    // DOUBLE TIME surge mode: 16th-note bass pulse + doubled arp over base loop
+    tone(semi(BASS[beat]-12),time,0.12,'sawtooth',0.08,musicGain,900);
+    tone(semi(BASS[beat]-12),time+0.14,0.12,'sawtooth',0.06,musicGain,700);
+    tone(semi(ARP[beat]+12),time,0.1,'square',0.05,musicGain,4200);
+    tone(semi(ARP[beat]+24),time+0.07,0.09,'square',0.045,musicGain,5200);
     if(beat%2===0) noise(time+0.08,0.03,0.05,9000); // off-beat hats
     if(beat%4===0) tone(semi(ARP[beat]+24),time,0.08,'square',0.04,musicGain,5000); // high sparkle
   }
