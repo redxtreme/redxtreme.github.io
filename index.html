@@ -41,7 +41,8 @@ canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-acti
 .hint{color:#7fb8d8}
 .btn{background:rgba(0,40,64,.5);color:#c4ecff;border:1px solid rgba(0,240,255,.5);padding:9px 12px;min-height:38px;
   font:inherit;font-size:11px;letter-spacing:.09em;cursor:pointer;touch-action:manipulation;transition:background .12s,color .12s,box-shadow .12s;
-  clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px)}
+  clip-path:polygon(5px 0,calc(100% + 1px) 0,calc(100% + 1px) calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);
+}
 .btn:hover{background:rgba(0,84,124,.7);color:#fff;box-shadow:0 0 14px rgba(0,240,255,.45)}
 .btn.on{background:var(--cy);color:#001018;font-weight:700;box-shadow:0 0 18px rgba(0,240,255,.6)}
 .btn .state{color:var(--dim);font-size:9px}
@@ -204,7 +205,7 @@ const FLEET_SPEED=185, HYPER_SPEED=250, HYPER_COUNT=4, NEIGHBOR_LINKS=3;
 const SURGE_COOLDOWN=45, SURGE_DURATION=7, SURGE_MULT=2.5;
 const HOME_GARRISON=30, NEUTRAL_SCALE=1.0;
 const MIN_ZOOM=0.55, MAX_ZOOM=4.0;
-const MUSIC_VOL=0.26;
+const MUSIC_VOL=0.99;
 
 /* ================= RNG ================= */
 function mulberry32(a){
