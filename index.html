@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>NETWAR</title>
 <style>
@@ -9,6 +11,23 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;background:var(--bg);color:#cfe9ff;overflow:hidden;overscroll-behavior:none;
   font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;-webkit-font-smoothing:none;user-select:none}
+/* Force portrait orientation: rotate 90deg when landscape */
+@media screen and (orientation:landscape){
+  html{
+    transform:rotate(90deg);
+    transform-origin:center;
+    width:100vh;
+    height:100vw;
+    position:fixed;
+    top:50%;
+    left:50%;
+    margin-top:-50vw;
+    margin-left:-50vh;
+  }
+  body{
+    position:static;
+  }
+}
 #app{position:fixed;inset:0}
 canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #topbar{position:absolute;top:0;left:0;right:0;z-index:30;display:flex;justify-content:space-between;
@@ -104,11 +123,7 @@ canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-acti
       <button id="surgeBtn" class="btn surge" disabled>SURGE <span id="surgeCd">[Q]</span></button>
     </div>
     <div class="group">
-      <button id="musicBtn" class="btn">MUSIC <span class="state">ON</span></button>
-      <button id="sfxBtn" class="btn">SFX <span class="state">ON</span></button>
       <button id="pauseBtn" class="btn">PAUSE <span class="state"></span></button>
-      <button id="resetBtn" class="btn">RESET <span class="hint">[R]</span></button>
-      <button id="menuBtn" class="btn">MENU</button>
     </div>
   </div>
 
@@ -116,6 +131,22 @@ canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-acti
     <button id="zoomInBtn" class="btn">+</button>
     <button id="zoomOutBtn" class="btn">−</button>
     <button id="fitBtn" class="btn">◎</button>
+  </div>
+
+  <div id="pauseOverlay" class="overlay hidden">
+    <div class="panel">
+      <h1>PAUSED</h1>
+      <p class="tag">GAME PAUSED</p>
+      <div class="row"><label>MUSIC</label>
+        <button id="musicBtn" class="btn">ON</button>
+      </div>
+      <div class="row"><label>SFX</label>
+        <button id="sfxBtn" class="btn">ON</button>
+      </div>
+      <button id="resetBtn" class="btn">RESET GAME</button>
+      <button id="menuBtn" class="btn">MAIN MENU</button>
+      <button id="resumeBtn" class="big">RESUME</button>
+    </div>
   </div>
 
   <div id="selInfo">NO NODES SELECTED</div>
@@ -1600,24 +1631,29 @@ function toast(msg,color){
 
 let paused=false,musicPausedByPause=false;
 
+function showPauseOverlay(){ $('#pauseOverlay').classList.remove('hidden'); }
+function hidePauseOverlay(){ $('#pauseOverlay').classList.add('hidden'); }
+
 function togglePause(){
   if(game.over) return;
   paused=!paused;
   game.running=!paused;
   pauseBtn.querySelector('.state').textContent=paused?'ON':'';
   pauseBtn.classList.toggle('on',paused);
-  // Stop music when paused; resume on unpause only if user hasn't toggled music off
   if(paused){
+    showPauseOverlay();
+    // Stop music when paused; resume on unpause only if user hasn't toggled music off
     musicPausedByPause=musicOn;
     stopMusic();
   }else{
+    hidePauseOverlay();
     if(musicPausedByPause&&musicOn) startMusic();
     musicPausedByPause=false;
   }
 }
 
-function setMusicLabel(on){ musicBtn.querySelector('.state').textContent=on?'ON':'OFF'; musicBtn.classList.toggle('on',on); }
-function setSfxLabel(on){ sfxBtn.querySelector('.state').textContent=on?'ON':'OFF'; sfxBtn.classList.toggle('on',on); }
+function setMusicLabel(on){ musicBtn.textContent=on?'ON':'OFF'; musicBtn.classList.toggle('on',on); }
+function setSfxLabel(on){ sfxBtn.textContent=on?'ON':'OFF'; sfxBtn.classList.toggle('on',on); }
 
 function updateHUD(){
   for(const ref of facRefs){
@@ -1686,7 +1722,7 @@ function startGame(){
   musicPausedByPause=false;
   pauseBtn.querySelector('.state').textContent='';
   pauseBtn.classList.remove('on');
-  hideMenu(); hideEnd();
+  hideMenu(); hideEnd(); hidePauseOverlay();
   ensureAudio();
   if(musicOn){
     startMusic();
@@ -1701,7 +1737,7 @@ $('#startBtn').addEventListener('click',startGame);
 $('#endBtn').addEventListener('click',startGame);
 $('#randSeed').addEventListener('click',()=>{ $('#seedInput').value=String(randomSeed()); });
 $('#resetBtn').addEventListener('click',startGame);
-$('#menuBtn').addEventListener('click',showMenu);
+$('#menuBtn').addEventListener('click',()=>{ showMenu(); hidePauseOverlay(); });
 $('#multiBtn').addEventListener('click',()=>{ game.multiMode=!game.multiMode; updateMultiBtn(); });
 $('#surgeBtn').addEventListener('click',()=>{
   const res=toggleSurge();
@@ -1709,6 +1745,7 @@ $('#surgeBtn').addEventListener('click',()=>{
   sfx(res.ok?'surge':'error');
 });
 $('#pauseBtn').addEventListener('click',togglePause);
+$('#resumeBtn').addEventListener('click',togglePause);
 $('#musicBtn').addEventListener('click',toggleMusic);
 $('#sfxBtn').addEventListener('click',toggleSfx);
 $('#zoomInBtn').addEventListener('click',()=>zoomAtScreen(cssW/2,cssH/2,1.25));
