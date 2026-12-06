@@ -900,69 +900,79 @@ function commitPlan(g,p,plan,surplus){
 const canvas=document.getElementById('game');
 const ctx=canvas.getContext('2d',{alpha:false});
 
-let cssW=0,cssH=0,baseScale=1,dpr=1,viewEpoch=0;
-let lastRotKey='', rotEpochAt=0;
+let dpr=1,viewEpoch=0;
+let lastRotKey='', rotEpochAt=-1e9;
 const camera={x:WORLD.w/2,y:WORLD.h/2,zoom:1};
 
 // Rotation fingerprint: a portrait<->landscape flip of the CSS viewport.
 // Used to distinguish a real orientation change from incidental resizes
 // (iOS URL-bar show/hide fires resize too, but does not flip the aspect).
-function rotationKey(){ return cssW>cssH?'L':'P'; }
+function rotationKey(w,h){ return w>h?'L':'P'; }
 
 function resize(){
-  const prevW=cssW, prevH=cssH;
+  // ONE source of truth: the real laid-out box, read fresh every call.
+  const r=canvas.getBoundingClientRect();
+  const w=Math.max(1,Math.round(r.width)||canvas.clientWidth||window.innerWidth);
+  const h=Math.max(1,Math.round(r.height)||canvas.clientHeight||window.innerHeight);
+  const d=Math.min(window.devicePixelRatio||1,2);
+  dpr=d;
+
+  const bw=Math.max(1,Math.floor(w*d)), bh=Math.max(1,Math.floor(h*d));
+  if(canvas.width!==bw||canvas.height!==bh){ canvas.width=bw; canvas.height=bh; }
+
   const prevKey=lastRotKey;
-  cssW=canvas.clientWidth||window.innerWidth;
-  cssH=canvas.clientHeight||window.innerHeight;
-  dpr=Math.min(window.devicePixelRatio||1,2);
-  canvas.width=Math.max(1,Math.floor(cssW*dpr));
-  canvas.height=Math.max(1,Math.floor(cssH*dpr));
-  baseScale=Math.max(cssW/WORLD.w,cssH/WORLD.h);
+  const newKey=rotationKey(w,h);
+  if(prevKey==='' ){ lastRotKey=newKey; }
+  else if(newKey!==prevKey){
+    lastRotKey=newKey;
+    viewEpoch++;
+    rotEpochAt=performance.now();
+    settle();
+  }
+
   // Publish the bottom bar's real height so overlays anchor above it even
   // when the bar wraps to multiple rows (portrait orientation).
   const bb=document.getElementById('bottombar');
   if(bb) document.documentElement.style.setProperty('--bb-h',(bb.offsetHeight||56)+'px');
 
-  // REAL orientation flip (portrait<->landscape aspect change):
-  // preserve the camera's anchor point (world pos at screen centre) and
-  // zoom level, then re-clamp. Without this, clampCamera() alone lets the
-  // camera ratchet to a different resting place after every rotate-and-
-  // rotate-back cycle, so the map sits offset under the fingers.
-  const newKey=rotationKey();
-  if(prevKey!=='' && newKey!==prevKey){
-    viewEpoch++;
-    rotEpochAt=performance.now();
-    lastRotKey=newKey;
-    clampCamera();          // re-anchor centre to the new aspect's bounds
-    // iOS fires resize several times during the rotation animation; keep
-    // re-clamping for a short window until the layout settles.
-    setTimeout(()=>{ clampCamera(); },250);
-    setTimeout(()=>{ clampCamera(); },600);
-  } else if(lastRotKey===''){
-    lastRotKey=newKey;     // first measurement, no re-anchor needed
-  } else {
-    clampCamera();          // incidental resize (URL bar etc.)
-  }
+  clampCamera();
 }
-function currentScale(){ return baseScale*camera.zoom; }
+
+// iOS keeps mutating the box for ~1s after a rotate — sample it repeatedly
+function settle(){
+  [0,120,260,500,900].forEach(ms=>setTimeout(()=>{
+    resize();
+    try{ window.scrollTo(0,0); }catch(e){}
+  },ms));
+}
+
+function currentScale(){
+  const r=canvas.getBoundingClientRect();
+  const w=r.width||canvas.clientWidth||window.innerWidth;
+  const h=r.height||canvas.clientHeight||window.innerHeight;
+  return Math.max(w/WORLD.w,h/WORLD.h)*camera.zoom;
+}
 
 function screenToWorld(clientX,clientY){
-  // Use the LIVE rect + live CSS size, never the cached cssW/cssH.
+  // Use the LIVE rect + live CSS size, never the cached values.
   // On iOS the cached values can lag the actual layout by a frame or
   // more after an orientation change, which offsets every hit test.
-  const rect=canvas.getBoundingClientRect();
-  const liveW=rect.width||canvas.clientWidth||window.innerWidth;
-  const liveH=rect.height||canvas.clientHeight||window.innerHeight;
+  const r=canvas.getBoundingClientRect();
+  const w=r.width||canvas.clientWidth||window.innerWidth;
+  const h=r.height||canvas.clientHeight||window.innerHeight;
   const s=currentScale();
   return {
-    x:(clientX-rect.left-liveW/2)/s+camera.x,
-    y:(clientY-rect.top-liveH/2)/s+camera.y,
+    x:(clientX-r.left-w/2)/s+camera.x,
+    y:(clientY-r.top-h/2)/s+camera.y,
   };
 }
 
 function clampCamera(){
+  const r=canvas.getBoundingClientRect();
+  const liveW=r.width||canvas.clientWidth||window.innerWidth;
+  const liveH=r.height||canvas.clientHeight||window.innerHeight;
   const s=currentScale();
-  const viewW=cssW/s,viewH=cssH/s;
+  const viewW=liveW/s,viewH=liveH/s;
   // Allow overscroll so panning always works, even when view >= world.
   // Scale the margin with the view so portrait (where the whole world
   // height fits on screen) still gets generous vertical pan room instead
@@ -981,10 +991,10 @@ function zoomAtScreen(clientX,clientY,factor){
   const newZoom=clamp(camera.zoom*factor,MIN_ZOOM,MAX_ZOOM);
   if(newZoom===camera.zoom) return;
   camera.zoom=newZoom;
-  const rect=canvas.getBoundingClientRect();
+  const r=canvas.getBoundingClientRect();
   const s=currentScale();
-  camera.x=before.x-(clientX-rect.left-cssW/2)/s;
-  camera.y=before.y-(clientY-rect.top-cssH/2)/s;
+  camera.x=before.x-(clientX-r.left-r.width/2)/s;
+  camera.y=before.y-(clientY-r.top-r.height/2)/s;
   clampCamera();
 }
 
@@ -994,16 +1004,19 @@ function resetCamera(){
 }
 
 function draw(g,t){
+  const rect=canvas.getBoundingClientRect();
+  const liveW=rect.width||canvas.clientWidth||window.innerWidth;
+  const liveH=rect.height||canvas.clientHeight||window.innerHeight;
   ctx.setTransform(dpr,0,0,dpr,0,0);
-  const bg=ctx.createRadialGradient(cssW/2,cssH/2,0,cssW/2,cssH/2,Math.max(cssW,cssH)*0.75);
+  const bg=ctx.createRadialGradient(liveW/2,liveH/2,0,liveW/2,liveH/2,Math.max(liveW,liveH)*0.75);
   bg.addColorStop(0,'#071322'); bg.addColorStop(1,'#02040a');
-  ctx.fillStyle=bg; ctx.fillRect(0,0,cssW,cssH);
+  ctx.fillStyle=bg; ctx.fillRect(0,0,liveW,liveH);
 
   const s=currentScale();
   const lw=v=>Math.max(v/s,1);
 
   ctx.save();
-  ctx.translate(cssW/2,cssH/2);
+  ctx.translate(liveW/2,liveH/2);
   ctx.scale(s,s);
   ctx.translate(-camera.x,-camera.y);
 
@@ -1764,8 +1777,19 @@ function startGame(){
 }
 
 /* ================= WIRING ================= */
+// Canvas box observer: the ONLY way to reliably catch iOS layout-viewport
+// changes (URL bar show/hide, keyboard, rotation animation). window 'resize'
+// alone misses several of these.
+if(window.ResizeObserver) new ResizeObserver(()=>resize()).observe(canvas);
+if(window.visualViewport){
+  // iOS fires visualViewport 'resize' when the URL bar collapses/expands and
+  // on rotation; 'scroll' fires while the page rubber-bands. Both mean the
+  // laid-out box may have changed — re-measure.
+  visualViewport.addEventListener('resize',()=>resize());
+  visualViewport.addEventListener('scroll',()=>resize());
+}
 window.addEventListener('resize',()=>{ resize(); });
-window.addEventListener('orientationchange',()=>{ setTimeout(resize,120); });
+window.addEventListener('orientationchange',()=>{ settle(); });
 
 $('#startBtn').addEventListener('click',startGame);
 $('#endBtn').addEventListener('click',startGame);
@@ -1782,8 +1806,14 @@ $('#pauseBtn').addEventListener('click',togglePause);
 $('#resumeBtn').addEventListener('click',togglePause);
 $('#musicBtn').addEventListener('click',toggleMusic);
 $('#sfxBtn').addEventListener('click',toggleSfx);
-$('#zoomInBtn').addEventListener('click',()=>zoomAtScreen(cssW/2,cssH/2,1.25));
-$('#zoomOutBtn').addEventListener('click',()=>zoomAtScreen(cssW/2,cssH/2,1/1.25));
+$('#zoomInBtn').addEventListener('click',()=>{
+  const rect=canvas.getBoundingClientRect();
+  zoomAtScreen(rect.left+rect.width/2,rect.top+rect.height/2,1.25);
+});
+$('#zoomOutBtn').addEventListener('click',()=>{
+  const rect=canvas.getBoundingClientRect();
+  zoomAtScreen(rect.left+rect.width/2,rect.top+rect.height/2,1/1.25);
+});
 $('#fitBtn').addEventListener('click',resetCamera);
 
 for(const id of ['opSeg','diffSeg']){
@@ -1801,12 +1831,20 @@ document.addEventListener('pointerdown',()=>{
 },{once:true,capture:true});
 
 /* ================= BOOT ================= */
-resize();
+window.__nw={get camera(){return camera},get game(){return game},
+  currentScale:()=>currentScale(),resize:()=>resize(),
+  screenToWorld:(x,y)=>screenToWorld(x,y),canvas:()=>canvas};
 buildSendButtons();
 updateMultiBtn();
 setMusicLabel(true);
 setSfxLabel(true);
 newGame({players:2,difficulty:'veteran',seed:randomSeed()});
+resize();              // measure LAST, once the DOM (incl. the wrapped bottom
+                       // bar) is fully populated, so --bb-h is correct on first
+                       // paint. Previously resize() ran first and cached a
+                       // too-small bar height, leaving the zoom bar + selInfo
+                       // sitting low until a touch forced a re-measure.
+settle();              // re-sample as iOS finishes its initial layout pass
 $('#seedInput').value=String(game.seed);
 game.running=false;
 game.over=false;
