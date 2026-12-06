@@ -900,10 +900,18 @@ function commitPlan(g,p,plan,surplus){
 const canvas=document.getElementById('game');
 const ctx=canvas.getContext('2d',{alpha:false});
 
-let cssW=0,cssH=0,baseScale=1,dpr=1;
+let cssW=0,cssH=0,baseScale=1,dpr=1,viewEpoch=0;
+let lastRotKey='', rotEpochAt=0;
 const camera={x:WORLD.w/2,y:WORLD.h/2,zoom:1};
 
+// Rotation fingerprint: a portrait<->landscape flip of the CSS viewport.
+// Used to distinguish a real orientation change from incidental resizes
+// (iOS URL-bar show/hide fires resize too, but does not flip the aspect).
+function rotationKey(){ return cssW>cssH?'L':'P'; }
+
 function resize(){
+  const prevW=cssW, prevH=cssH;
+  const prevKey=lastRotKey;
   cssW=canvas.clientWidth||window.innerWidth;
   cssH=canvas.clientHeight||window.innerHeight;
   dpr=Math.min(window.devicePixelRatio||1,2);
@@ -914,16 +922,41 @@ function resize(){
   // when the bar wraps to multiple rows (portrait orientation).
   const bb=document.getElementById('bottombar');
   if(bb) document.documentElement.style.setProperty('--bb-h',(bb.offsetHeight||56)+'px');
-  clampCamera();
+
+  // REAL orientation flip (portrait<->landscape aspect change):
+  // preserve the camera's anchor point (world pos at screen centre) and
+  // zoom level, then re-clamp. Without this, clampCamera() alone lets the
+  // camera ratchet to a different resting place after every rotate-and-
+  // rotate-back cycle, so the map sits offset under the fingers.
+  const newKey=rotationKey();
+  if(prevKey!=='' && newKey!==prevKey){
+    viewEpoch++;
+    rotEpochAt=performance.now();
+    lastRotKey=newKey;
+    clampCamera();          // re-anchor centre to the new aspect's bounds
+    // iOS fires resize several times during the rotation animation; keep
+    // re-clamping for a short window until the layout settles.
+    setTimeout(()=>{ clampCamera(); },250);
+    setTimeout(()=>{ clampCamera(); },600);
+  } else if(lastRotKey===''){
+    lastRotKey=newKey;     // first measurement, no re-anchor needed
+  } else {
+    clampCamera();          // incidental resize (URL bar etc.)
+  }
 }
 function currentScale(){ return baseScale*camera.zoom; }
 
 function screenToWorld(clientX,clientY){
+  // Use the LIVE rect + live CSS size, never the cached cssW/cssH.
+  // On iOS the cached values can lag the actual layout by a frame or
+  // more after an orientation change, which offsets every hit test.
   const rect=canvas.getBoundingClientRect();
+  const liveW=rect.width||canvas.clientWidth||window.innerWidth;
+  const liveH=rect.height||canvas.clientHeight||window.innerHeight;
   const s=currentScale();
   return {
-    x:(clientX-rect.left-cssW/2)/s+camera.x,
-    y:(clientY-rect.top-cssH/2)/s+camera.y,
+    x:(clientX-rect.left-liveW/2)/s+camera.x,
+    y:(clientY-rect.top-liveH/2)/s+camera.y,
   };
 }
 
@@ -1266,6 +1299,10 @@ canvas.addEventListener('pointerdown',e=>{
   e.preventDefault();
   // Recompute layout on any pointer event to catch orientation changes
   resize();
+  // Ignore pointer events that arrive within ~300ms of a detected
+  // rotation: iOS replays stale touch coordinates during the rotation
+  // animation, and those land on the wrong node.
+  if(performance.now()-rotEpochAt<300){ pointers.delete(e.pointerId); return; }
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
 
