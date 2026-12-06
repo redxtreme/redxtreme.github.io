@@ -100,7 +100,7 @@ canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-acti
     <div class="group"><span class="lbl">SEND</span><div id="sendBtns" class="seg"></div></div>
     <div class="group">
       <button id="multiBtn" class="btn">MULTI <span class="state">OFF</span></button>
-      <button id="clearBtn" class="btn">CLEAR</button>
+      
       <button id="surgeBtn" class="btn surge" disabled>SURGE <span id="surgeCd">[Q]</span></button>
     </div>
     <div class="group">
@@ -871,10 +871,14 @@ function screenToWorld(clientX,clientY){
 function clampCamera(){
   const s=currentScale();
   const viewW=cssW/s,viewH=cssH/s;
-  if(viewW>=WORLD.w) camera.x=WORLD.w/2;
-  else camera.x=clamp(camera.x,viewW/2,WORLD.w-viewW/2);
-  if(viewH>=WORLD.h) camera.y=WORLD.h/2;
-  else camera.y=clamp(camera.y,viewH/2,WORLD.h-viewH/2);
+  // Allow overscroll so panning always works, even when view >= world
+  const margin=300;
+  const minX=Math.min(WORLD.w/2, viewW/2-margin);
+  const maxX=Math.max(WORLD.w/2, WORLD.w-viewW/2+margin);
+  const minY=Math.min(WORLD.h/2, viewH/2-margin);
+  const maxY=Math.max(WORLD.h/2, WORLD.h-viewH/2+margin);
+  camera.x=clamp(camera.x,minX,maxX);
+  camera.y=clamp(camera.y,minY,maxY);
 }
 
 function zoomAtScreen(clientX,clientY,factor){
@@ -1121,7 +1125,7 @@ function drawScanSweep(t,lw){
 
 /* ================= INPUT ================= */
 const pointers=new Map();
-let dragAccum=0,moved=false,pinchStart=null;
+let dragAccum=0,moved=false,pinchStart=null,pinchMid=null;
 
 function nodeAt(wx,wy){
   const s=currentScale();
@@ -1133,6 +1137,7 @@ function nodeAt(wx,wy){
   }
   return best;
 }
+
 
 function clearSelection(){
   game.selection.clear();
@@ -1213,7 +1218,7 @@ canvas.addEventListener('pointermove',e=>{
 
   if(pointers.size===1){
     const dx=cur.x-prev.x,dy=cur.y-prev.y;
-    dragAccum+=Math.hypot(dx,dy);
+    dragAccum+=Math.abs(dx)+Math.abs(dy);
     if(!moved&&dragAccum>8) moved=true;
     if(moved){
       const s=currentScale();
@@ -1239,7 +1244,7 @@ canvas.addEventListener('pointerup',e=>{
   if(!pointers.has(e.pointerId)) return;
   e.preventDefault();
   pointers.delete(e.pointerId);
-  if(pointers.size<2) pinchStart=null;
+  if(pointers.size<2){ pinchStart=null; pinchMid=null; }
 
   if(pointers.size===0){
     if(!moved) handleTap(e.clientX,e.clientY);
@@ -1249,7 +1254,7 @@ canvas.addEventListener('pointerup',e=>{
 
 canvas.addEventListener('pointercancel',e=>{
   pointers.delete(e.pointerId);
-  if(pointers.size<2) pinchStart=null;
+  if(pointers.size<2){ pinchStart=null; pinchMid=null; }
   if(pointers.size===0){ dragAccum=0; moved=false; }
 });
 
@@ -1268,6 +1273,7 @@ function beginPinch(){
     dist:Math.max(1,Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)),
     zoom:camera.zoom,
   };
+  pinchMid={x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2};
 }
 function updatePinch(){
   if(!pinchStart||pointers.size<2) return;
@@ -1276,7 +1282,16 @@ function updatePinch(){
   const midX=(pts[0].x+pts[1].x)/2;
   const midY=(pts[0].y+pts[1].y)/2;
   const scale=dist/pinchStart.dist;
+  // Two-finger pan: track midpoint movement
+  if(pinchMid){
+    const dx=midX-pinchMid.x, dy=midY-pinchMid.y;
+    const s=currentScale();
+    camera.x-=dx/s;
+    camera.y-=dy/s;
+    pinchMid={x:midX,y:midY};
+  }
   zoomAtScreen(midX,midY,(pinchStart.zoom*scale)/camera.zoom);
+  clampCamera();
 }
 
 window.addEventListener('keydown',e=>{
@@ -1647,8 +1662,12 @@ $('#endBtn').addEventListener('click',startGame);
 $('#randSeed').addEventListener('click',()=>{ $('#seedInput').value=String(randomSeed()); });
 $('#resetBtn').addEventListener('click',startGame);
 $('#menuBtn').addEventListener('click',showMenu);
-$('#clearBtn').addEventListener('click',clearSelection);
 $('#multiBtn').addEventListener('click',()=>{ game.multiMode=!game.multiMode; updateMultiBtn(); });
+$('#surgeBtn').addEventListener('click',()=>{
+  const res=toggleSurge();
+  toast(res.msg,res.ok?'var(--am)':'var(--mg)');
+  sfx(res.ok?'surge':'error');
+});
 $('#pauseBtn').addEventListener('click',togglePause);
 $('#musicBtn').addEventListener('click',toggleMusic);
 $('#sfxBtn').addEventListener('click',toggleSfx);
