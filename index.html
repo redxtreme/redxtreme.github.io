@@ -270,6 +270,45 @@ function spawnFleet(g,owner,route,count){
 function fleetTarget(f){ return f.route[f.route.length-1]; }
 
 /* ================= MAP ================= */
+/* Minimum center-to-center distance between any two nodes:
+   a node may not spawn on top of (or overlap) another node.
+   Derived from max tier radii (CORE r=20): 2*20 + padding. */
+const NODE_MIN_SEP = 62;
+
+function resolveOverlaps(nodes, rnd) {
+  // Relaxation pass: iteratively push apart any pair closer than NODE_MIN_SEP.
+  // Bounded iterations keep it deterministic per seed.
+  const pad = 40;
+  for (let iter = 0; iter < 160; iter++) {
+    let worst = 0;
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const A = nodes[i], B = nodes[j];
+        let dx = B.x - A.x, dy = B.y - A.y;
+        let d = Math.hypot(dx, dy);
+        if (d >= NODE_MIN_SEP) continue;
+        worst = Math.max(worst, NODE_MIN_SEP - d);
+        if (d < 0.0001) {
+          // Exactly coincident: nudge along a random angle.
+          const a = rnd() * Math.PI * 2;
+          dx = Math.cos(a); dy = Math.sin(a); d = 1;
+        }
+        const push = (NODE_MIN_SEP - d) * 0.5 + 0.5;
+        const ux = dx / d, uy = dy / d;
+        A.x -= ux * push; A.y -= uy * push;
+        B.x += ux * push; B.y += uy * push;
+      }
+    }
+    // Clamp into world bounds each pass, so boundary clamping can never
+    // re-create overlaps (it feeds back into the next iteration).
+    for (const n of nodes) {
+      n.x = clamp(n.x, pad, WORLD.w - pad);
+      n.y = clamp(n.y, pad, WORLD.h - pad);
+    }
+    if (worst === 0) break;
+  }
+}
+
 const RING_TEMPLATES={
   2:[[0.24,2],[0.44,3],[0.66,3],[0.86,2]],
   3:[[0.28,2],[0.52,2],[0.74,3],[0.90,1]],
@@ -320,6 +359,7 @@ function generateMap(seed,playerCount){
   }
   { const id=addNode(cx,cy,2,-1); nodes[id].isContested=true; }
 
+  resolveOverlaps(nodes,rnd);
   buildGraph(nodes,edges,rnd);
   return {nodes,edges};
 }
