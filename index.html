@@ -11,23 +11,6 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;background:var(--bg);color:#cfe9ff;overflow:hidden;overscroll-behavior:none;
   font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;-webkit-font-smoothing:none;user-select:none}
-/* Force portrait orientation: rotate 90deg when landscape */
-@media screen and (orientation:landscape){
-  html{
-    transform:rotate(90deg);
-    transform-origin:center;
-    width:100vh;
-    height:100vw;
-    position:fixed;
-    top:50%;
-    left:50%;
-    margin-top:-50vw;
-    margin-left:-50vh;
-  }
-  body{
-    position:static;
-  }
-}
 #app{position:fixed;inset:0}
 canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #topbar{position:absolute;top:0;left:0;right:0;z-index:30;display:flex;justify-content:space-between;
@@ -1273,6 +1256,8 @@ canvas.addEventListener('pointerdown',e=>{
   ensureAudio();
   if(e.pointerType==='mouse'&&e.button!==0) return;
   e.preventDefault();
+  // Recompute layout on any pointer event to catch orientation changes
+  resize();
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
 
